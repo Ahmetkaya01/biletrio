@@ -34,7 +34,7 @@ Sidebar’da **Supabase** ikonunu açın:
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
    - `SUPABASE_SERVICE_ROLE_KEY` (checkout için; asla client’a koymayın)
-4. SQL: eklentiden `supabase/schema.sql` dosyasını açıp çalıştırın veya SQL Editor’e yapıştırın; ardından isteğe bağlı `supabase/seed.sql`.
+4. SQL: eklentiden `supabase/schema.sql` dosyasını açıp çalıştırın veya SQL Editor’e yapıştırın; ardından `supabase/upgrades-v2.sql` ve `supabase/upgrades-v3.sql` dosyalarını uygulayın. Son olarak isteğe bağlı `supabase/seed.sql`.
 5. Bağlantı testi: `node scripts/check-supabase.mjs`
 6. Dev sunucusunu yeniden başlatın (`pnpm dev`). Demo banner kaybolur; Keşfet ve `/register` gerçek DB’ye gider.
 
@@ -44,7 +44,7 @@ Auth’ta **Confirm email** açıksa kayıttan sonra gelen maili onaylamanız ge
 
 1. [Supabase SQL Editor](https://supabase.com/dashboard) açın.
 2. `supabase/schema.sql` içeriğini yapıştırıp çalıştırın (ENUM, tablolar, `purchase_ticket_atomic`, RLS, GRANT).
-2b. Ardından `supabase/upgrades-v2.sql` çalıştırın (`refunded` enum, `validate_and_use_ticket`, `cancel_booking_atomic`).
+2b. Ardından `supabase/upgrades-v2.sql` (`refunded` enum, `validate_and_use_ticket`, `cancel_booking_atomic`) ve `supabase/upgrades-v3.sql` (self-serve kayıt rolünü `customer` olarak kilitler) çalıştırın.
 3. Uygulamadan bir kullanıcı kaydedin (`/register`).
 4. Organizatör yapmak için (manuel onay — public self-serve yok). Adaylar `/partners` üzerinden başvurur; onay sonrası:
 
