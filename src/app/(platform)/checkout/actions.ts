@@ -1,26 +1,12 @@
 // path: src/app/(platform)/checkout/actions.ts
 "use server";
 
-import { createHash } from "crypto";
 import { isSupabaseConfigured } from "@/lib/demo-events";
 import { sendBookingConfirmation } from "@/lib/notifications";
 import { authorizeMockPayment } from "@/lib/payments/mock";
 import { createServerClient, createServiceClient } from "@/lib/supabase";
 import type { PurchaseResult, PurchaseRpcRow } from "@/lib/types";
 import { checkoutInputSchema } from "@/lib/validation";
-
-function deriveItemKey(baseKey: string, eventId: string): string {
-  const hex = createHash("sha256")
-    .update(`${baseKey}:${eventId}`)
-    .digest("hex");
-  return [
-    hex.slice(0, 8),
-    hex.slice(8, 12),
-    `4${hex.slice(13, 16)}`,
-    `a${hex.slice(17, 20)}`,
-    hex.slice(20, 32),
-  ].join("-");
-}
 
 function mapRpcError(
   message: string,
@@ -70,47 +56,36 @@ export async function checkoutAction(raw: unknown): Promise<PurchaseResult> {
     }
 
     const service = createServiceClient();
-    const allTicketCodes: string[] = [];
-    let primaryBookingId: string | null = null;
+    const { data, error } = await service.rpc("purchase_cart_atomic", {
+      p_items: items.map((item) => ({
+        eventId: item.eventId,
+        quantity: item.quantity,
+      })),
+      p_user_id: user.id,
+      p_idempotency_key: idempotencyKey,
+    });
 
-    for (const item of items) {
-      const itemKey = deriveItemKey(idempotencyKey, item.eventId);
-
-      const { data, error } = await service.rpc("purchase_ticket_atomic", {
-        p_event_id: item.eventId,
-        p_user_id: user.id,
-        p_quantity: item.quantity,
-        p_idempotency_key: itemKey,
+    if (error) {
+      console.error("[checkout] RPC error", {
+        code: error.code,
+        message: error.message,
       });
-
-      if (error) {
-        console.error("[checkout] RPC error", {
-          code: error.code,
-          message: error.message,
-        });
-        return { ok: false, error: mapRpcError(error.message) };
-      }
-
-      const rows = (data ?? []) as PurchaseRpcRow[];
-      const row = rows[0];
-      if (!row?.booking_id) {
-        return { ok: false, error: "UNKNOWN" };
-      }
-
-      primaryBookingId ??= row.booking_id;
-      if (Array.isArray(row.ticket_codes)) {
-        allTicketCodes.push(...row.ticket_codes);
-      }
+      return { ok: false, error: mapRpcError(error.message) };
     }
 
-    if (!primaryBookingId) {
+    const rows = (data ?? []) as PurchaseRpcRow[];
+    const row = rows[0];
+    if (!row?.booking_id) {
       return { ok: false, error: "UNKNOWN" };
     }
+    const allTicketCodes = Array.isArray(row.ticket_codes)
+      ? row.ticket_codes
+      : [];
 
     try {
       await sendBookingConfirmation({
         to: user.email ?? "",
-        bookingId: primaryBookingId,
+        bookingId: row.booking_id,
         ticketCodes: allTicketCodes,
         amountTry,
       });
@@ -120,7 +95,7 @@ export async function checkoutAction(raw: unknown): Promise<PurchaseResult> {
 
     return {
       ok: true,
-      bookingId: primaryBookingId,
+      bookingId: row.booking_id,
       ticketCodes: allTicketCodes,
     };
   } catch (err) {
