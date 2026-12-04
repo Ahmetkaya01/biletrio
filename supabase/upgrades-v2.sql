@@ -12,6 +12,28 @@ EXCEPTION
 END $$;
 
 -- =============================================================================
+-- Auth profile trigger hardening
+-- =============================================================================
+
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  INSERT INTO public.profiles (id, email, full_name)
+  VALUES (
+    NEW.id,
+    COALESCE(NEW.email, ''),
+    COALESCE(NEW.raw_user_meta_data->>'full_name', '')
+  )
+  ON CONFLICT (id) DO NOTHING;
+  RETURN NEW;
+END;
+$$;
+
+-- =============================================================================
 -- RPC: validate_and_use_ticket
 -- Organizer/admin scans ticket at door. Locks row, marks used once.
 -- =============================================================================
