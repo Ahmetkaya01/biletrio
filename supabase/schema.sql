@@ -100,12 +100,13 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
+  -- raw_user_meta_data is user-controlled; never trust it for authorization.
   INSERT INTO public.profiles (id, email, full_name, role)
   VALUES (
     NEW.id,
     COALESCE(NEW.email, ''),
     COALESCE(NEW.raw_user_meta_data->>'full_name', ''),
-    COALESCE((NEW.raw_user_meta_data->>'role')::user_role, 'customer')
+    'customer'
   )
   ON CONFLICT (id) DO NOTHING;
   RETURN NEW;
