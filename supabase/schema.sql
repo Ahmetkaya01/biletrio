@@ -105,7 +105,7 @@ BEGIN
     NEW.id,
     COALESCE(NEW.email, ''),
     COALESCE(NEW.raw_user_meta_data->>'full_name', ''),
-    COALESCE((NEW.raw_user_meta_data->>'role')::user_role, 'customer')
+    'customer'
   )
   ON CONFLICT (id) DO NOTHING;
   RETURN NEW;
