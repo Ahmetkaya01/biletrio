@@ -101,11 +101,12 @@ SET search_path = public
 AS $$
 BEGIN
   INSERT INTO public.profiles (id, email, full_name, role)
+  -- raw_user_meta_data is client-controlled; elevated roles are granted manually.
   VALUES (
     NEW.id,
     COALESCE(NEW.email, ''),
     COALESCE(NEW.raw_user_meta_data->>'full_name', ''),
-    COALESCE((NEW.raw_user_meta_data->>'role')::user_role, 'customer')
+    'customer'
   )
   ON CONFLICT (id) DO NOTHING;
   RETURN NEW;
