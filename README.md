@@ -45,6 +45,7 @@ Auth’ta **Confirm email** açıksa kayıttan sonra gelen maili onaylamanız ge
 1. [Supabase SQL Editor](https://supabase.com/dashboard) açın.
 2. `supabase/schema.sql` içeriğini yapıştırıp çalıştırın (ENUM, tablolar, `purchase_ticket_atomic`, RLS, GRANT).
 2b. Ardından `supabase/upgrades-v2.sql` çalıştırın (`refunded` enum, `validate_and_use_ticket`, `cancel_booking_atomic`).
+2c. `schema.sql` daha önce çalıştırıldıysa `supabase/fix-profile-role-escalation.sql` dosyasını da çalıştırın.
 3. Uygulamadan bir kullanıcı kaydedin (`/register`).
 4. Organizatör yapmak için (manuel onay — public self-serve yok). Adaylar `/partners` üzerinden başvurur; onay sonrası:
 
@@ -97,3 +98,4 @@ Public vitrin B2C’dir. Organizatör paneli menüde yoktur; başvuru [`/partner
 | Oversell yok | RPC içinde `SELECT … FOR UPDATE` + atomik `remaining_capacity` azaltımı |
 | RLS | Tüm tablolarda ENABLED; kullanıcı yalnız kendi kayıtlarını görür |
 | Sunucu-only ödeme | `createServiceClient` → `server-only`; `"use client"` import yok |
+| Rol atama | Yeni kullanıcılar daima `customer`; `organizer` / `admin` yalnız manuel SQL onayıyla |
