@@ -97,6 +97,7 @@ export type PurchaseResult =
 export interface PurchaseRpcRow {
   booking_id: string;
   ticket_codes: string[] | null;
+  total_amount: number | string;
   status: string;
 }
 

@@ -1,26 +1,12 @@
 // path: src/app/(platform)/checkout/actions.ts
 "use server";
 
-import { createHash } from "crypto";
 import { isSupabaseConfigured } from "@/lib/demo-events";
 import { sendBookingConfirmation } from "@/lib/notifications";
 import { authorizeMockPayment } from "@/lib/payments/mock";
 import { createServerClient, createServiceClient } from "@/lib/supabase";
 import type { PurchaseResult, PurchaseRpcRow } from "@/lib/types";
 import { checkoutInputSchema } from "@/lib/validation";
-
-function deriveItemKey(baseKey: string, eventId: string): string {
-  const hex = createHash("sha256")
-    .update(`${baseKey}:${eventId}`)
-    .digest("hex");
-  return [
-    hex.slice(0, 8),
-    hex.slice(8, 12),
-    `4${hex.slice(13, 16)}`,
-    `a${hex.slice(17, 20)}`,
-    hex.slice(20, 32),
-  ].join("-");
-}
 
 function mapRpcError(
   message: string,
@@ -53,10 +39,40 @@ export async function checkoutAction(raw: unknown): Promise<PurchaseResult> {
       return { ok: false, error: "UNAUTHENTICATED" };
     }
 
-    const amountTry = items.reduce(
-      (sum, item) => sum + item.price * item.quantity,
-      0,
+    const service = createServiceClient();
+    const eventIds = [...new Set(items.map((item) => item.eventId))];
+    const { data: eventRows, error: eventError } = await service
+      .from("events")
+      .select("id, price, status")
+      .in("id", eventIds);
+
+    if (eventError) {
+      console.error("[checkout] event pricing lookup failed", eventError.message);
+      return { ok: false, error: "UNKNOWN" };
+    }
+
+    const priceByEventId = new Map(
+      (eventRows ?? []).map((event) => [
+        event.id as string,
+        {
+          price: Number(event.price),
+          status: event.status as string,
+        },
+      ]),
     );
+
+    if (
+      priceByEventId.size !== eventIds.length ||
+      [...priceByEventId.values()].some(
+        (event) => event.status !== "published" || !Number.isFinite(event.price),
+      )
+    ) {
+      return { ok: false, error: "VALIDATION" };
+    }
+
+    const amountTry = items.reduce((sum, item) => {
+      return sum + (priceByEventId.get(item.eventId)?.price ?? 0) * item.quantity;
+    }, 0);
 
     // TODO: real payment provider (Stripe / Iyzico)
     const payment = await authorizeMockPayment({
@@ -69,50 +85,37 @@ export async function checkoutAction(raw: unknown): Promise<PurchaseResult> {
       return { ok: false, error: "UNKNOWN" };
     }
 
-    const service = createServiceClient();
-    const allTicketCodes: string[] = [];
-    let primaryBookingId: string | null = null;
+    const { data, error } = await service.rpc("purchase_cart_atomic", {
+      p_user_id: user.id,
+      p_items: items.map((item) => ({
+        event_id: item.eventId,
+        quantity: item.quantity,
+      })),
+      p_idempotency_key: idempotencyKey,
+    });
 
-    for (const item of items) {
-      const itemKey = deriveItemKey(idempotencyKey, item.eventId);
-
-      const { data, error } = await service.rpc("purchase_ticket_atomic", {
-        p_event_id: item.eventId,
-        p_user_id: user.id,
-        p_quantity: item.quantity,
-        p_idempotency_key: itemKey,
+    if (error) {
+      console.error("[checkout] RPC error", {
+        code: error.code,
+        message: error.message,
       });
-
-      if (error) {
-        console.error("[checkout] RPC error", {
-          code: error.code,
-          message: error.message,
-        });
-        return { ok: false, error: mapRpcError(error.message) };
-      }
-
-      const rows = (data ?? []) as PurchaseRpcRow[];
-      const row = rows[0];
-      if (!row?.booking_id) {
-        return { ok: false, error: "UNKNOWN" };
-      }
-
-      primaryBookingId ??= row.booking_id;
-      if (Array.isArray(row.ticket_codes)) {
-        allTicketCodes.push(...row.ticket_codes);
-      }
+      return { ok: false, error: mapRpcError(error.message) };
     }
 
-    if (!primaryBookingId) {
+    const rows = (data ?? []) as PurchaseRpcRow[];
+    const row = rows[0];
+    if (!row?.booking_id) {
       return { ok: false, error: "UNKNOWN" };
     }
+    const ticketCodes = Array.isArray(row.ticket_codes) ? row.ticket_codes : [];
+    const bookingTotal = Number(row.total_amount);
 
     try {
       await sendBookingConfirmation({
         to: user.email ?? "",
-        bookingId: primaryBookingId,
-        ticketCodes: allTicketCodes,
-        amountTry,
+        bookingId: row.booking_id,
+        ticketCodes,
+        amountTry: Number.isFinite(bookingTotal) ? bookingTotal : amountTry,
       });
     } catch (mailErr) {
       console.error("[checkout] notification failed (booking kept)", mailErr);
@@ -120,8 +123,8 @@ export async function checkoutAction(raw: unknown): Promise<PurchaseResult> {
 
     return {
       ok: true,
-      bookingId: primaryBookingId,
-      ticketCodes: allTicketCodes,
+      bookingId: row.booking_id,
+      ticketCodes,
     };
   } catch (err) {
     console.error("[checkout] unexpected", err);
